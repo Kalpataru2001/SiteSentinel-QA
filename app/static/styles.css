@@ -374,6 +374,19 @@ select {
 .evidence-btn img { width: 100%; max-height: 200px; object-fit: cover; object-position: center; display: block; }
 .evidence-cap { font-size: 0.76rem; color: var(--muted); padding: 6px 8px; text-align: center; }
 
+.before-after-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.steps-ol { margin: 4px 0 0; padding-left: 20px; font-size: 0.9rem; }
+.steps-ol li { margin-bottom: 4px; }
+.tech-details, .minor-details {
+  margin-top: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: var(--surface);
+}
+.tech-details summary, .minor-details summary { cursor: pointer; font-weight: 600; color: var(--muted); font-size: 0.88rem; }
+.tech-body { margin-top: 8px; font-size: 0.82rem; color: var(--muted); display: grid; gap: 4px; word-break: break-word; }
+
 /* Viewport Comparison */
 .compare-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
 .compare-card {

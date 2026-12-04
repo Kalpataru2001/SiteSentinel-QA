@@ -36,6 +36,7 @@
     resScore: document.getElementById("res-score"),
     resGrade: document.getElementById("res-grade"),
     resFormula: document.getElementById("res-formula"),
+    resVerifyNote: document.getElementById("res-verify-note"),
     totTotal: document.getElementById("tot-total"),
     totPassed: document.getElementById("tot-passed"),
     totFailed: document.getElementById("tot-failed"),
@@ -46,6 +47,9 @@
     filterCategory: document.getElementById("filter-category"),
     filterSearch: document.getElementById("filter-search"),
     issuesList: document.getElementById("issues-list"),
+    minorSection: document.getElementById("minor-section"),
+    minorCount: document.getElementById("minor-count"),
+    minorList: document.getElementById("minor-list"),
     comparePageSelect: document.getElementById("compare-page-select"),
     viewportCompare: document.getElementById("viewport-compare"),
     pagesTbody: document.getElementById("pages-tbody"),
@@ -67,7 +71,6 @@
       .replaceAll("'", "&#39;");
   }
 
-  // Theme
   function applyTheme(theme) {
     document.documentElement.setAttribute("data-theme", theme);
     els.themeToggle.textContent = theme === "dark" ? "Light Mode" : "Dark Mode";
@@ -79,7 +82,6 @@
     applyTheme(curr === "dark" ? "light" : "dark");
   });
 
-  // Lightbox
   function openLightbox(src, title) {
     els.lightboxImg.src = src;
     els.lightboxImg.classList.remove("zoomed");
@@ -94,7 +96,6 @@
     els.zoomToggle.textContent = z ? "Fit to Window" : "Toggle Zoom (100%)";
   });
 
-  // Health & initial runs
   async function loadHealth() {
     try {
       const res = await fetch("/api/health");
@@ -229,6 +230,78 @@
     renderReport(report);
   }
 
+  function renderIssueCard(iss, runId) {
+    const fileBase = `/api/runs/${encodeURIComponent(runId)}/files/`;
+    const mainImg = iss.screenshot_path ? fileBase + iss.screenshot_path : "";
+    const beforeImg = iss.before_screenshot_path ? fileBase + iss.before_screenshot_path : "";
+    const afterImg = iss.after_screenshot_path ? fileBase + iss.after_screenshot_path : "";
+    const stepsHtml = (iss.steps_to_check || []).map((s) => `<li>${escapeHtml(s)}</li>`).join("");
+    const screensText = (iss.affected_screen_labels && iss.affected_screen_labels.length)
+      ? iss.affected_screen_labels.join(", ")
+      : (iss.affected_screen_sizes || [iss.screen_size]).join(", ");
+    const tech = iss.technical_details || {};
+
+    let evidenceBlock = `<div class="empty-preview">No screenshot captured</div>`;
+    if (beforeImg && afterImg) {
+      evidenceBlock = `
+        <div class="before-after-grid">
+          <button type="button" class="evidence-btn" data-src="${escapeHtml(beforeImg)}" data-title="${escapeHtml(iss.title)} — Before">
+            <img src="${escapeHtml(beforeImg)}" alt="Before action for ${escapeHtml(iss.title)}">
+            <div class="evidence-cap">Before (click to zoom)</div>
+          </button>
+          <button type="button" class="evidence-btn" data-src="${escapeHtml(afterImg)}" data-title="${escapeHtml(iss.title)} — After">
+            <img src="${escapeHtml(afterImg)}" alt="After action for ${escapeHtml(iss.title)}">
+            <div class="evidence-cap">After (click to zoom)</div>
+          </button>
+        </div>`;
+    } else if (mainImg) {
+      evidenceBlock = `
+        <button type="button" class="evidence-btn" data-src="${escapeHtml(mainImg)}" data-title="${escapeHtml(iss.title)}">
+          <img src="${escapeHtml(mainImg)}" alt="Evidence screenshot for ${escapeHtml(iss.title)}">
+          <div class="evidence-cap">Click to zoom evidence</div>
+        </button>`;
+    }
+
+    return `
+      <article class="issue-card">
+        <div class="issue-head">
+          <span class="badge sev-${escapeHtml(iss.severity)}">${escapeHtml(iss.severity)}</span>
+          <span class="badge badge-cat">${escapeHtml(iss.category)}</span>
+          ${iss.badge ? `<span class="badge badge-ai">${escapeHtml(iss.badge)}</span>` : ""}
+          <strong>${escapeHtml(iss.issue_id)}: ${escapeHtml(iss.title)}</strong>
+        </div>
+        <div class="issue-body">
+          <div class="issue-details">
+            <p><strong>What is wrong:</strong> ${escapeHtml(iss.what_is_wrong || iss.explanation)}</p>
+            <p><strong>Why it matters to a visitor:</strong> ${escapeHtml(iss.why_it_matters || iss.user_impact)}</p>
+            <div class="issue-meta">
+              <div><strong>Where:</strong> ${escapeHtml(iss.where_on_page || iss.region || "Main page area")}</div>
+              <div><strong>Page(s):</strong> ${escapeHtml((iss.affected_pages && iss.affected_pages.length ? iss.affected_pages : [iss.page_url]).join(", "))} ${iss.occurrences > 1 ? `(${iss.occurrences} merged checks)` : ""}</div>
+              <div><strong>Screen size(s):</strong> ${escapeHtml(screensText)}</div>
+            </div>
+            <div style="margin: 10px 0;">
+              <strong>How to check it yourself:</strong>
+              <ol class="steps-ol">${stepsHtml}</ol>
+            </div>
+            <p><strong>What should happen:</strong> ${escapeHtml(iss.what_should_happen)}</p>
+            <p><strong>What actually happens:</strong> ${escapeHtml(iss.what_actually_happens || iss.observed_value)}</p>
+            <p><strong>How to fix it:</strong> ${escapeHtml(iss.how_to_fix || iss.suggested_fix)}</p>
+            <details class="tech-details">
+              <summary>Technical details for developers</summary>
+              <div class="tech-body">
+                <div><strong>Selector:</strong> <code>${escapeHtml(tech.selector || iss.selector || "N/A")}</code></div>
+                <div><strong>Observed value:</strong> ${escapeHtml(tech.observed_value || iss.observed_value)}</div>
+                ${tech.http_status ? `<div><strong>HTTP status:</strong> ${escapeHtml(tech.http_status)}</div>` : ""}
+                ${tech.console_error ? `<div><strong>Console error:</strong> <code>${escapeHtml(tech.console_error)}</code></div>` : ""}
+              </div>
+            </details>
+          </div>
+          <div>${evidenceBlock}</div>
+        </div>
+      </article>
+    `;
+  }
+
   function renderReport(report) {
     els.emptyState.hidden = true;
     els.progressPanel.hidden = true;
@@ -258,6 +331,10 @@
     els.resScore.textContent = `${report.health_score.score}`;
     els.resGrade.textContent = `Grade ${report.health_score.grade}`;
     els.resFormula.textContent = report.health_score.formula;
+    const cf = report.candidates_found ?? 0;
+    const cv = report.candidates_verified ?? 0;
+    const cr = report.candidates_rejected ?? 0;
+    els.resVerifyNote.textContent = `Several failed checks can belong to one issue. Verification: ${cf} candidates tested, ${cv} verified, ${cr} rejected as unverified.`;
 
     els.totTotal.textContent = String(report.totals.total);
     els.totPassed.textContent = String(report.totals.passed);
@@ -290,65 +367,35 @@
     const catF = els.filterCategory.value;
     const q = els.filterSearch.value.trim().toLowerCase();
 
-    const filtered = (currentReport.issues || []).filter((iss) => {
+    const matches = (iss) => {
       if (sevF !== "ALL" && iss.severity !== sevF) return false;
       if (catF !== "ALL" && iss.category !== catF) return false;
       if (q) {
-        const hay = `${iss.title} ${iss.explanation} ${iss.page_url} ${iss.selector} ${iss.observed_value}`.toLowerCase();
+        const hay = `${iss.title} ${iss.what_is_wrong} ${iss.where_on_page} ${iss.page_url} ${iss.observed_value}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
-    });
+    };
 
-    els.issuesCount.textContent = String(filtered.length);
-    if (!filtered.length) {
-      els.issuesList.innerHTML = `<p class="muted">No issues match the current filters.</p>`;
-      return;
+    const allIssues = currentReport.issues || [];
+    const mainIssues = allIssues.filter((i) => i.bucket !== "minor" && matches(i));
+    const minorIssues = allIssues.filter((i) => i.bucket === "minor" && matches(i));
+
+    els.issuesCount.textContent = String(mainIssues.length);
+    els.issuesList.innerHTML = mainIssues.length
+      ? mainIssues.map((iss) => renderIssueCard(iss, currentReport.run_id)).join("")
+      : `<p class="muted">No major issues match the current filters.</p>`;
+
+    els.minorCount.textContent = String(minorIssues.length);
+    if (minorIssues.length) {
+      els.minorSection.hidden = false;
+      els.minorList.innerHTML = minorIssues.map((iss) => renderIssueCard(iss, currentReport.run_id)).join("");
+    } else {
+      els.minorSection.hidden = true;
+      els.minorList.innerHTML = "";
     }
 
-    els.issuesList.innerHTML = filtered
-      .map((iss) => {
-        const imgUrl = iss.screenshot_path
-          ? `/api/runs/${encodeURIComponent(currentReport.run_id)}/files/${iss.screenshot_path}`
-          : "";
-        return `
-          <article class="issue-card">
-            <div class="issue-head">
-              <span class="badge sev-${escapeHtml(iss.severity)}">${escapeHtml(iss.severity)}</span>
-              <span class="badge badge-cat">${escapeHtml(iss.category)}</span>
-              ${iss.badge ? `<span class="badge badge-ai">${escapeHtml(iss.badge)}</span>` : ""}
-              <strong>${escapeHtml(iss.issue_id)}: ${escapeHtml(iss.title)}</strong>
-            </div>
-            <div class="issue-body">
-              <div class="issue-details">
-                <p><strong>Explanation:</strong> ${escapeHtml(iss.explanation)}</p>
-                <p><strong>Severity Reason:</strong> ${escapeHtml(iss.severity_reason)}</p>
-                <p><strong>User Impact:</strong> ${escapeHtml(iss.user_impact)}</p>
-                <p><strong>Suggested Fix:</strong> ${escapeHtml(iss.suggested_fix)}</p>
-                <div class="issue-meta">
-                  <div><strong>Page:</strong> ${escapeHtml(iss.page_url)} ${iss.occurrences > 1 ? `(+${iss.occurrences - 1} more occurrence(s))` : ""}</div>
-                  <div><strong>Screen Size(s):</strong> ${escapeHtml((iss.affected_screen_sizes || [iss.screen_size]).join(", "))}</div>
-                  <div><strong>Selector / Region:</strong> <code>${escapeHtml(iss.selector || iss.region || "N/A")}</code></div>
-                  <div><strong>Observed:</strong> ${escapeHtml(iss.observed_value)}</div>
-                </div>
-              </div>
-              <div>
-                ${
-                  imgUrl
-                    ? `<button type="button" class="evidence-btn" data-src="${escapeHtml(imgUrl)}" data-title="${escapeHtml(iss.title)}">
-                         <img src="${escapeHtml(imgUrl)}" alt="Evidence screenshot for ${escapeHtml(iss.title)}">
-                         <div class="evidence-cap">Click to zoom evidence</div>
-                       </button>`
-                    : `<div class="empty-preview">No screenshot captured</div>`
-                }
-              </div>
-            </div>
-          </article>
-        `;
-      })
-      .join("");
-
-    els.issuesList.querySelectorAll(".evidence-btn").forEach((btn) => {
+    document.querySelectorAll("#results-section .evidence-btn").forEach((btn) => {
       btn.addEventListener("click", () => openLightbox(btn.dataset.src, btn.dataset.title));
     });
   }
@@ -367,9 +414,9 @@
     const showPage = (idx) => {
       const p = pages[idx];
       const vps = [
-        ["1440x900", "Desktop (1440×900)"],
-        ["768x1024", "Tablet (768×1024)"],
-        ["375x812", "Mobile (375×812)"],
+        ["1440x900", "Desktop (1440 px wide)"],
+        ["768x1024", "Tablet (768 px wide)"],
+        ["375x812", "Phone (375 px wide)"],
       ];
       els.viewportCompare.innerHTML = vps
         .map(([key, label]) => {
@@ -380,7 +427,7 @@
               <div style="font-weight: 600; font-size: 0.85rem; margin-bottom: 6px;">${label}</div>
               ${
                 src
-                  ? `<img src="${escapeHtml(src)}" alt="${escapeHtml(p.url)} at ${label}" data-src="${escapeHtml(src)}" data-title="${escapeHtml(p.url)} — ${label}">`
+                  ? `<img src="${escapeHtml(src)}" alt="${escapeHtml(p.url)} on ${label}" data-src="${escapeHtml(src)}" data-title="${escapeHtml(p.url)} — ${label}">`
                   : `<div class="empty-preview">Not captured</div>`
               }
             </div>

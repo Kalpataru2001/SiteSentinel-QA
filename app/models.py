@@ -1,13 +1,26 @@
-"""Pydantic data models for crawling, testing, AI triage, scoring, and reporting."""
+"""Pydantic data models for crawling, verification, plain-language reporting, and AI triage."""
 
 from __future__ import annotations
 
+import re
 from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
 CheckStatus = Literal["pass", "fail", "skipped"]
 Severity = Literal["Critical", "High", "Medium", "Low"]
 Category = Literal["Functional", "Visual", "Responsive", "Accessibility", "Content"]
+IssueBucket = Literal["main", "minor"]
+
+BANNED_PLAIN_WORD_RE = re.compile(
+    r"\b(landmark|landmarks|viewport|viewports|selector|selectors|dom|element|elements|"
+    r"navvisible|h1visible|ctavisible|formvisible|scrollwidth|clientwidth|naturalwidth|boundingbox)\b",
+    re.IGNORECASE,
+)
+
+
+def find_banned_plain_words(text: str) -> list[str]:
+    """Return any banned technical jargon words present in plain-language prose."""
+    return sorted({m.group(0).lower() for m in BANNED_PLAIN_WORD_RE.finditer(text or "")})
 
 
 class RunOptions(BaseModel):
@@ -25,6 +38,7 @@ class LinkItem(BaseModel):
     text: str = ""
     selector: str = ""
     is_same_origin: bool = True
+    is_visible: bool = True
 
 
 class ButtonItem(BaseModel):
@@ -33,6 +47,8 @@ class ButtonItem(BaseModel):
     selector: str = ""
     disabled: bool = False
     is_submit: bool = False
+    is_visible: bool = True
+    in_carousel_or_drawer: bool = False
 
 
 class FormFieldItem(BaseModel):
@@ -61,6 +77,7 @@ class ImageItem(BaseModel):
     complete: bool = False
     natural_width: int = 0
     natural_height: int = 0
+    is_visible: bool = True
 
 
 class HeadingItem(BaseModel):
@@ -107,52 +124,91 @@ class CheckResult(BaseModel):
     page_url: str
     screen_size: str = "1440x900"
     selector: str = ""
+    selectors: list[str] = Field(default_factory=list)
     region: str = ""
+    where_on_page: str = ""
     title: str
     observed_value: str = ""
     expected_value: str = ""
+    http_status: int | None = None
+    console_error: str = ""
     rule_severity: Severity = "Medium"
     rule_category: Category = "Functional"
-    rule_explanation: str = ""
-    rule_impact: str = ""
-    rule_fix: str = ""
+    bucket: IssueBucket = "main"
+    what_is_wrong: str = ""
+    why_it_matters: str = ""
+    what_should_happen: str = ""
+    what_actually_happens: str = ""
+    how_to_fix: str = ""
+    evidence_label: str = ""
+    action_trace: list[str] = Field(default_factory=list)
     evidence_screenshot: str = ""
+    before_screenshot: str = ""
+    after_screenshot: str = ""
     dedupe_key: str = ""
+    verified: bool = True
+    verify_note: str = ""
+
+
+class TechnicalDetails(BaseModel):
+    selector: str = ""
+    observed_value: str = ""
+    http_status: int | None = None
+    console_error: str = ""
 
 
 class IssueItem(BaseModel):
     issue_id: str
     source: Literal["code_check", "ai_visual"] = "code_check"
+    bucket: IssueBucket = "main"
     badge: str | None = None
     title: str
     category: Category
     severity: Severity
-    severity_reason: str
-    explanation: str
-    user_impact: str
-    suggested_fix: str
+    severity_reason: str = ""
+    what_is_wrong: str = ""
+    why_it_matters: str = ""
+    where_on_page: str = ""
+    steps_to_check: list[str] = Field(default_factory=list)
+    what_should_happen: str = ""
+    what_actually_happens: str = ""
+    how_to_fix: str = ""
+    # Backwards-compatible aliases kept in sync with plain fields
+    explanation: str = ""
+    user_impact: str = ""
+    suggested_fix: str = ""
     confidence: float = Field(default=1.0, ge=0.0, le=1.0)
     page_url: str
     affected_pages: list[str] = Field(default_factory=list)
     screen_size: str = "1440x900"
     affected_screen_sizes: list[str] = Field(default_factory=list)
+    affected_screen_labels: list[str] = Field(default_factory=list)
     selector: str = ""
     region: str = ""
     observed_value: str = ""
+    technical_details: TechnicalDetails = Field(default_factory=TechnicalDetails)
     screenshot_path: str = ""
+    before_screenshot_path: str = ""
+    after_screenshot_path: str = ""
     occurrences: int = 1
     ai_triaged: bool = False
+    action_trace: list[str] = Field(default_factory=list)
 
 
 class AITriageEntry(BaseModel):
     group_key: str = Field(description="Exact group_key provided in the input batch.")
-    title: str = Field(description="Clear, concise engineering issue title.")
+    title: str = Field(description="Short plain-language title saying what is wrong, without technical jargon.")
     category: Category
     severity: Severity
-    severity_reason: str = Field(description="Why this severity level fits the impact.")
-    explanation: str = Field(description="Root cause and technical explanation.")
-    user_impact: str = Field(description="How this affects end users or conversions.")
-    suggested_fix: str = Field(description="Concrete, actionable fix for developers.")
+    severity_reason: str = Field(description="Plain-language reason why this severity fits.")
+    what_is_wrong: str = Field(description="1 to 2 short plain sentences with zero banned technical words.")
+    why_it_matters: str = Field(description="1 plain sentence on visitor impact.")
+    steps_to_check: list[str] = Field(
+        description="Plain-language numbered steps strictly rewriting the provided action_trace without adding facts or steps."
+    )
+    what_should_happen: str = Field(description="1 plain sentence describing expected behavior.")
+    what_actually_happens: str = Field(description="1 plain sentence describing observed behavior.")
+    how_to_fix: str = Field(description="Plain sentence first, concise and actionable.")
     confidence: float = Field(ge=0.0, le=1.0)
 
 
@@ -162,14 +218,17 @@ class AITriageBatchResponse(BaseModel):
 
 class AIVisualDefect(BaseModel):
     screen_size: str
-    region: str = Field(description="Visible section/region, e.g., Hero section, Header navigation, Card grid.")
+    region: str = Field(description="Plain visible area on page, e.g., top right corner of the header.")
+    target_text: str = Field(default="", description="Exact visible text snippet in the defective area to confirm position.")
     title: str
     category: Category
     severity: Severity
     severity_reason: str
-    observation: str = Field(description="Only defects directly visible in the screenshot.")
-    user_impact: str
-    suggested_fix: str
+    what_is_wrong: str = Field(description="1-2 plain sentences describing only what is visibly broken.")
+    why_it_matters: str
+    what_should_happen: str
+    what_actually_happens: str
+    how_to_fix: str
     confidence: float = Field(ge=0.0, le=1.0)
 
 
@@ -223,6 +282,10 @@ class RunReport(BaseModel):
     severity_counts: dict[Severity, int] = Field(
         default_factory=lambda: {"Critical": 0, "High": 0, "Medium": 0, "Low": 0}
     )
+    candidates_found: int = 0
+    candidates_verified: int = 0
+    candidates_rejected: int = 0
+    deeper_pass_triggered: bool = False
     pages: list[PageInventory] = Field(default_factory=list)
     checks: list[CheckResult] = Field(default_factory=list)
     issues: list[IssueItem] = Field(default_factory=list)

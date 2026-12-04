@@ -9,17 +9,16 @@ It accepts any website URL, crawls same-origin pages, runs deterministic functio
 ## Features
 
 - **Same-Origin Playwright Crawler (`app/crawler.py`)**: Bounded BFS (`max_pages=8`, `max_depth=2` by default), URL deduplication, lazy-load scrolling, console/runtime & failed network capture, and full-page screenshots across `1440×900` (desktop), `768×1024` (tablet), and `375×812` (mobile).
-- **Deterministic Testing Engine (`app/tester.py`)**:
-  - **Links**: `HEAD` with streaming `GET` fallback; empty/`#` link detection; `#id` anchor verification; `401`/`403`/`429` classified safely as `unverified` (`skipped`).
-  - **Images**: Broken load / `naturalWidth === 0` detection after lazy-scroll, plus missing `alt` attribute checks.
-  - **Safe Buttons**: Fresh page state per click; skips destructive labels (`delete`, `pay`, `buy`, `logout`, `unsubscribe`); fails only when zero URL, DOM, network, dialog, or scroll reaction occurs.
-  - **Forms**: Required-field validation, invalid email rejection, and dummy-data submission (enabled by default only for `localhost` / `127.0.0.1`).
-  - **Visibility & Layout**: `<h1>`, `<nav>`, CTA, and `<form>` visibility; horizontal overflow; unintended sibling element overlap; clipped text; and mobile/tablet touch-target sizing.
-  - **Evidence & Merging**: Outlines offending element(s) in red in viewport-centered evidence screenshots and merges repeated findings across pages and viewports.
-- **Gemini AI Analysis & Fallback (`app/ai_analyzer.py`)**:
-  - Uses `google-genai` SDK (`GEMINI_MODEL`, default `gemini-4-hydrogen`) with Pydantic structured outputs (`AITriageBatchResponse`, `AIVisualReviewResponse`).
-  - Batches failed checks, splits tall screenshots for multimodal review, caches responses by content hash, retries transient errors with backoff, and falls back to deterministic rule-based explanations with a clear `"AI unavailable"` banner when no key/quota is available.
-  - AI-only visual findings are clearly badged `"AI-detected, needs review"`.
+- **Deterministic Testing Engine & Fresh-Context Verification (`app/tester.py`)**:
+  - **Candidate Reproduction**: Every candidate failure is re-tested in a brand-new browser context; unverified or flaky candidates that do not reproduce are rejected and counted transparently.
+  - **User-Simulated Mobile Menus**: When navigation links collapse on phone/tablet widths, SiteSentinel taps the visible menu button like a visitor and only reports a bug if no usable menu opens.
+  - **Intentional Design & Bot-Protection Awareness**: Automatically dismisses cookie/consent banners, scrolls for lazy content, ignores carousels, drawers, hidden responsive duplicates, and third-party widgets, and treats HTTP `401`/`403`/`429` or temporary timeouts as `skipped` (`unverified`), never false bugs.
+  - **Links, Images, Buttons, Forms & Layout**: `HEAD` with `GET` fallback; broken visible images (`naturalWidth === 0`) and missing alt text; fresh-state safe button clicks; required/email/submission form checks; horizontal overflow, overlapping blocks, and cut-off text.
+  - **Labeled Red-Box & Before/After Evidence**: Draws red boxes with plain labels on evidence screenshots (plus before/after images for clicks and forms) and merges repeated findings by root cause across pages and screen sizes.
+- **Plain-Language AI Analysis & Fallback (`app/ai_analyzer.py`)**:
+  - Uses `google-genai` SDK (`GEMINI_MODEL`, default `gemini-4-hydrogen`) with Pydantic structured outputs and a strict banned-word validator so issue cards contain plain, non-technical wording (`What is wrong`, `Why it matters`, `Where`, `How to check it yourself`, `What should happen`, `What actually happens`, `How to fix it`).
+  - Technical details (`selector`, `observed_value`, `HTTP status`, `console error`) are placed inside a collapsed **Technical details for developers** section, and minor items (`missing alt text`, `small tap targets`, `script/file logs`) go in a collapsed **Minor observations** section.
+  - AI visual observations are verified on a second focused browser screenshot (`AI-detected, needs review`) and dropped if unconfirmed; falls back cleanly to plain-language rule-based output when AI is unavailable.
 - **Truthful Scoring & Standalone Reports (`app/scorer.py`, `app/reporter.py`)**:
   - Strict invariant: `passed + failed + skipped == total`, derived solely from code checks.
   - Transparent Health Score formula displayed in the UI and reports.

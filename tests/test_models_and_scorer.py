@@ -63,3 +63,8 @@ def test_health_score_perfect_and_penalties():
     assert 0.0 <= scored.score < 100.0
     assert scored.breakdown["executed_checks"] == 10
     assert scored.breakdown["severity_penalty"] == 15.5
+
+    all_skipped = CheckTotals(total=2, passed=0, failed=0, skipped=2)
+    na_score = compute_health_score(all_skipped, [])
+    assert na_score.score == 0.0
+    assert na_score.grade == "N/A"

@@ -32,7 +32,22 @@ def compute_severity_counts(issues: list[IssueItem]) -> dict[Severity, int]:
 def compute_health_score(totals: CheckTotals, issues: list[IssueItem]) -> HealthScore:
     """Compute a transparent 0-100 health score combining check pass rate and severity penalties."""
     executed = totals.passed + totals.failed
-    pass_rate = (totals.passed / executed) * 100.0 if executed > 0 else 100.0
+    if executed == 0:
+        return HealthScore(
+            score=0.0,
+            grade="N/A",
+            formula="No checks could be executed (target blocked automated access or skipped all checks).",
+            breakdown={
+                "executed_checks": 0,
+                "pass_rate_pct": 0.0,
+                "severity_penalty": 0.0,
+                "critical_count": 0,
+                "high_count": 0,
+                "medium_count": 0,
+                "low_count": 0,
+            },
+        )
+    pass_rate = (totals.passed / executed) * 100.0
 
     counts = compute_severity_counts(issues)
     penalty = 0.0

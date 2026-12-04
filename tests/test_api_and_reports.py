@@ -9,7 +9,16 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from app.main import app
-from app.models import CheckResult, CheckTotals, HealthScore, IssueItem, PageInventory, RunOptions, RunReport
+from app.models import (
+    CheckResult,
+    CheckTotals,
+    HealthScore,
+    IssueItem,
+    PageInventory,
+    RunOptions,
+    RunReport,
+    TechnicalDetails,
+)
 from app.reporter import generate_all_reports, render_html_report
 
 
@@ -49,6 +58,9 @@ async def test_reports_escape_untrusted_html_and_generate_pdf(tmp_path: Path):
         ),
         totals=CheckTotals(total=3, passed=1, failed=1, skipped=1),
         severity_counts={"Critical": 0, "High": 1, "Medium": 0, "Low": 0},
+        candidates_found=2,
+        candidates_verified=1,
+        candidates_rejected=1,
         pages=[PageInventory(url="http://127.0.0.1:8001/", status_code=200, title=xss_payload)],
         checks=[
             CheckResult(check_id="c1", check_type="link", status="pass", page_url="http://127.0.0.1:8001/", title="OK"),
@@ -58,18 +70,28 @@ async def test_reports_escape_untrusted_html_and_generate_pdf(tmp_path: Path):
         issues=[
             IssueItem(
                 issue_id="ISS-001",
+                bucket="main",
                 title=f"Dead button {xss_payload}",
                 category="Functional",
                 severity="High",
                 severity_reason="Unresponsive control.",
+                what_is_wrong=f"Button fails {xss_payload}",
+                why_it_matters="Visitors cannot continue.",
+                where_on_page="top of the page",
+                steps_to_check=["Open page.", "Click button."],
+                what_should_happen="Button responds.",
+                what_actually_happens=f"Observed {xss_payload}",
+                how_to_fix="Connect button action.",
                 explanation=f"Observed {xss_payload}",
                 user_impact="Cannot click.",
-                suggested_fix="Attach handler.",
+                suggested_fix="Connect button action.",
                 page_url="http://127.0.0.1:8001/",
                 affected_pages=["http://127.0.0.1:8001/"],
                 screen_size="1440x900",
                 affected_screen_sizes=["1440x900"],
+                affected_screen_labels=["desktop screen (1440 px wide)"],
                 observed_value=xss_payload,
+                technical_details=TechnicalDetails(selector="#btn", observed_value=xss_payload),
                 screenshot_path="evidence/iss1.png",
             )
         ],
@@ -80,6 +102,7 @@ async def test_reports_escape_untrusted_html_and_generate_pdf(tmp_path: Path):
     assert "<script>alert('xss')</script>" not in html
     assert "&lt;script&gt;alert(&#39;xss&#39;)&lt;/script&gt;" in html
     assert "data:image/png;base64," in html
+    assert "Rejected as unverified: 1" in html
 
     paths = await generate_all_reports(report, tmp_path)
     assert paths["html"].exists()

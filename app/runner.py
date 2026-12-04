@@ -1,8 +1,7 @@
-"""Orchestrator for SiteSentinel QA pipeline: crawl -> test -> AI triage -> score -> reports."""
+"""Orchestrator for SiteSentinel QA pipeline: crawl -> test -> verify -> AI triage -> score -> reports."""
 
 from __future__ import annotations
 
-import asyncio
 import secrets
 from datetime import datetime, timezone
 from pathlib import Path
@@ -10,9 +9,9 @@ from pathlib import Path
 from playwright.async_api import async_playwright
 
 from app.ai_analyzer import analyze_with_ai
-from app.config import DEMO_SITE_URL, RUNS_DIR, is_localhost_url
+from app.config import RUNS_DIR, is_localhost_url
 from app.crawler import crawl_site, is_valid_http_url, normalize_url
-from app.models import HealthScore, CheckTotals, RunOptions, RunProgress, RunReport
+from app.models import CheckTotals, HealthScore, RunOptions, RunProgress, RunReport
 from app.reporter import generate_all_reports
 from app.scorer import compute_health_score, compute_severity_counts, compute_totals
 from app.tester import merge_failed_checks_into_issues, run_testing_engine
@@ -53,12 +52,14 @@ def get_run_report(run_id: str) -> RunReport | None:
 
 def _default_limitations(allow_form_submit: bool) -> list[str]:
     return [
-        "All pass, fail, and skipped check counts are produced exclusively by deterministic code checks; AI never alters check counts.",
+        "All pass, fail, and skipped check counts are produced exclusively by deterministic code checks (passed + failed + skipped = total).",
+        "Several failed checks can belong to one merged issue (one root cause = one issue across pages and screen sizes).",
+        "Every candidate failure is re-tested in a fresh browser session; unverified candidates that do not reproduce are rejected.",
         "Crawler stays strictly on the same origin and bounds traversal by configured max pages and max depth.",
-        "Links returning HTTP 401, 403, or 429 are classified as unverified (skipped) rather than broken due to auth or rate limits.",
+        "Links blocked by bot protection (401, 403, 429) or temporary timeouts are classified as unverified (skipped), not broken.",
         "Potentially destructive buttons (delete, pay, buy, logout, unsubscribe) are never clicked.",
-        f"Form submission with valid dummy data was {'enabled' if allow_form_submit else 'disabled (non-localhost safety default)'}.",
-        "AI-only visual observations carry the 'AI-detected, needs review' badge and 0.5x score weight until human review.",
+        f"Form submission with valid dummy data was {'enabled' if allow_form_submit else 'disabled (read-only safety default)'}.",
+        "AI-only visual observations are verified against a focused screenshot and carry the 'AI-detected, needs review' badge.",
     ]
 
 
@@ -126,37 +127,41 @@ async def execute_qa_run(run_id: str, options: RunOptions) -> RunReport:
                     on_progress=on_crawl_progress,
                 )
 
-                # If the root page itself couldn't connect at all, fail gracefully with clear diagnostics
                 if pages and pages[0].load_error and len(pages) == 1:
                     raise RuntimeError(f"Unable to reach {target_url}: {pages[0].load_error}")
 
-                prog.stage = "Running Testing Engine"
-                prog.message = "Executing functional, accessibility, and responsive checks..."
+                prog.stage = "Testing & Verifying"
+                prog.message = "Running checks and reproducing candidates in fresh browser sessions..."
                 _save_progress(run_dir, prog)
 
-                checks = await run_testing_engine(
+                checks, cand_found, cand_verified, cand_rejected, deeper_pass = await run_testing_engine(
                     browser=browser,
                     pages=pages,
                     run_dir=run_dir,
                     allow_form_submission=allow_form_submit,
+                    start_url=target_url,
+                    max_pages=resolved_options.max_pages,
+                    max_depth=resolved_options.max_depth,
                     on_progress=on_test_progress,
+                )
+
+                prog.checks_completed = len(checks)
+                prog.stage = "Merging & Plain-Language Analysis"
+                prog.message = "Merging root causes and rewriting findings in plain language..."
+                _save_progress(run_dir, prog)
+
+                issues = merge_failed_checks_into_issues(checks)
+                issues, ai_status, ai_notice, ai_vis_rejected = await analyze_with_ai(
+                    issues=issues,
+                    pages=pages,
+                    run_dir=run_dir,
+                    ai_enabled=resolved_options.ai_enabled,
+                    browser=browser,
                 )
             finally:
                 await browser.close()
 
-        prog.checks_completed = len(checks)
-        prog.stage = "Merging & Analyzing Issues"
-        prog.message = "Deduplicating findings and running AI triage..."
-        _save_progress(run_dir, prog)
-
-        issues = merge_failed_checks_into_issues(checks)
-        issues, ai_status, ai_notice = await analyze_with_ai(
-            issues=issues,
-            pages=pages,
-            run_dir=run_dir,
-            ai_enabled=resolved_options.ai_enabled,
-        )
-
+        total_rejected = cand_rejected + ai_vis_rejected
         prog.stage = "Scoring & Generating Reports"
         prog.message = "Computing health score and rendering HTML, PDF, and JSON reports..."
         _save_progress(run_dir, prog)
@@ -164,6 +169,11 @@ async def execute_qa_run(run_id: str, options: RunOptions) -> RunReport:
         totals = compute_totals(checks)
         severity_counts = compute_severity_counts(issues)
         health_score = compute_health_score(totals, issues)
+
+        if pages and all(pg.status_code in {401, 403, 429} for pg in pages):
+            block_code = pages[0].status_code
+            block_msg = f"Target website blocked automated browser access with HTTP {block_code} (bot/WAF protection); blocked pages are marked skipped rather than reported as website bugs."
+            ai_notice = f"{block_msg} {ai_notice}".strip()
 
         report = RunReport(
             run_id=run_id,
@@ -177,6 +187,10 @@ async def execute_qa_run(run_id: str, options: RunOptions) -> RunReport:
             health_score=health_score,
             totals=totals,
             severity_counts=severity_counts,
+            candidates_found=cand_found,
+            candidates_verified=cand_verified,
+            candidates_rejected=total_rejected,
+            deeper_pass_triggered=deeper_pass,
             pages=pages,
             checks=checks,
             issues=issues,

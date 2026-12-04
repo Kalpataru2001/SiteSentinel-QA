@@ -25,9 +25,12 @@ def _encode_image_data_uri(path: Path) -> str | None:
 def _build_recommendations(issues: list[IssueItem]) -> list[str]:
     recs: list[str] = []
     seen: set[str] = set()
-    ordered = sorted(issues, key=lambda i: SEVERITY_ORDER.get(i.severity, 9))
+    ordered = sorted(
+        [i for i in issues if i.bucket == "main"] or issues,
+        key=lambda i: SEVERITY_ORDER.get(i.severity, 9),
+    )
     for iss in ordered:
-        text = f"[{iss.severity}] {iss.title}: {iss.suggested_fix}"
+        text = f"[{iss.severity}] {iss.title}: {iss.how_to_fix}"
         if text not in seen:
             seen.add(text)
             recs.append(text)
@@ -40,10 +43,11 @@ def render_html_report(report: RunReport, run_dir: Path) -> str:
     """Render standalone HTML report with auto-escaped text and base64-embedded PNG evidence."""
     embedded_images: dict[str, str] = {}
     for iss in report.issues:
-        if iss.screenshot_path and iss.screenshot_path not in embedded_images:
-            uri = _encode_image_data_uri(run_dir / iss.screenshot_path)
-            if uri:
-                embedded_images[iss.screenshot_path] = uri
+        for sp in (iss.screenshot_path, iss.before_screenshot_path, iss.after_screenshot_path):
+            if sp and sp not in embedded_images:
+                uri = _encode_image_data_uri(run_dir / sp)
+                if uri:
+                    embedded_images[sp] = uri
 
     for page in report.pages:
         for rel_ss in page.screenshots.values():
@@ -52,8 +56,12 @@ def render_html_report(report: RunReport, run_dir: Path) -> str:
                 if uri:
                     embedded_images[rel_ss] = uri
 
-    sorted_issues = sorted(
-        report.issues,
+    main_issues = sorted(
+        [i for i in report.issues if i.bucket == "main"],
+        key=lambda i: (SEVERITY_ORDER.get(i.severity, 9), i.issue_id),
+    )
+    minor_issues = sorted(
+        [i for i in report.issues if i.bucket == "minor"],
         key=lambda i: (SEVERITY_ORDER.get(i.severity, 9), i.issue_id),
     )
 
@@ -64,9 +72,10 @@ def render_html_report(report: RunReport, run_dir: Path) -> str:
     template = env.get_template("report.html")
     return template.render(
         report=report,
-        sorted_issues=sorted_issues,
+        main_issues=main_issues,
+        minor_issues=minor_issues,
         embedded_images=embedded_images,
-        recommendations=_build_recommendations(sorted_issues),
+        recommendations=_build_recommendations(main_issues + minor_issues),
     )
 
 
