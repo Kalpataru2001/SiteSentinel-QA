@@ -29,13 +29,11 @@ ProgressCallback = Callable[[str, str, int, int, str], Awaitable[None]]
 
 
 def normalize_url(url: str) -> str:
-    """Normalize HTTP(S) URL by removing fragments and standardizing root slash."""
+    """Normalize HTTP(S) URL by removing fragments and ensuring a non-empty path."""
     parsed = urlparse(url.strip())
     scheme = parsed.scheme.lower()
     netloc = parsed.netloc.lower()
     path = parsed.path or "/"
-    if len(path) > 1 and path.endswith("/"):
-        path = path.rstrip("/")
     return urlunparse((scheme, netloc, path, "", parsed.query, ""))
 
 

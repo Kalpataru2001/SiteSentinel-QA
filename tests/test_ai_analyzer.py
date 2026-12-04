@@ -121,7 +121,7 @@ async def test_ai_triage_and_visual_dedupe(tmp_path: Path):
 
     with patch("app.ai_analyzer.get_gemini_api_key", return_value="dummy-test-key"), patch(
         "app.ai_analyzer._call_gemini_structured",
-        new=AsyncMock(side_effect=[triage_resp, visual_resp]),
+        new=AsyncMock(side_effect=[(triage_resp, "gemini-4-hydrogen"), (visual_resp, "gemini-4-hydrogen")]),
     ):
         result, status, _ = await analyze_with_ai([iss], [page], tmp_path, ai_enabled=True)
 

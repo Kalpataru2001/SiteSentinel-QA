@@ -40,7 +40,7 @@ def demo_server_url():
 
 
 def test_url_helpers():
-    assert normalize_url("HTTP://127.0.0.1:8001/about/#team") == "http://127.0.0.1:8001/about"
+    assert normalize_url("HTTP://127.0.0.1:8001/about#team") == "http://127.0.0.1:8001/about"
     assert normalize_url("http://127.0.0.1:8001") == "http://127.0.0.1:8001/"
     assert is_valid_http_url("https://example.com")
     assert not is_valid_http_url("ftp://example.com")

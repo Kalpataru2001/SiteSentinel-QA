@@ -121,12 +121,33 @@ body {
   gap: 20px;
 }
 
+.main-wrap > *,
+#results-section,
+#results-section > *,
+.kpi-layout > *,
+.issue-body > *,
+.progress-grid > *,
+.compare-grid > * {
+  min-width: 0;
+}
+
+#results-section {
+  display: grid;
+  gap: 20px;
+}
+
+#results-section[hidden] {
+  display: none;
+}
+
 .panel {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 22px 24px;
   box-shadow: var(--shadow);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .panel-head {
@@ -220,6 +241,8 @@ select {
   padding: 12px 16px;
   border-radius: 10px;
   font-weight: 500;
+  overflow-wrap: anywhere;
+  max-width: 100%;
 }
 .banner-error { background: var(--crit-bg); color: var(--crit); border: 1px solid var(--crit-border); }
 .banner-warn { background: var(--med-bg); color: var(--med); border: 1px solid var(--med-border); }
@@ -348,7 +371,7 @@ select {
   background: var(--surface);
   cursor: zoom-in;
 }
-.evidence-btn img { width: 100%; max-height: 200px; object-fit: cover; object-position: top; display: block; }
+.evidence-btn img { width: 100%; max-height: 200px; object-fit: cover; object-position: center; display: block; }
 .evidence-cap { font-size: 0.76rem; color: var(--muted); padding: 6px 8px; text-align: center; }
 
 /* Viewport Comparison */

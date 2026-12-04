@@ -79,7 +79,7 @@ async def capture_evidence_screenshot(
             )
             await asyncio.sleep(0.12)
 
-        await page.screenshot(path=str(out_path), full_page=True)
+        await page.screenshot(path=str(out_path), full_page=not bool(valid_selectors))
     finally:
         try:
             await page.evaluate(
@@ -267,7 +267,7 @@ _LAYOUT_CHECK_JS = r"""
   // 5. Key element visibility (h1, nav, primary CTA, forms)
   const h1Els = Array.from(document.querySelectorAll('h1'));
   const h1Visible = h1Els.some(isVisible);
-  const navEls = Array.from(document.querySelectorAll('nav, [role="navigation"]'));
+  const navEls = Array.from(document.querySelectorAll('nav, [role="navigation"]')).filter(n => n.querySelectorAll('a, button').length > 0);
   const navPresent = navEls.length > 0;
   const navVisible = navEls.some(isVisible);
   const ctaEls = Array.from(document.querySelectorAll('main a.btn-primary, main button.btn-primary, main a.btn, main button, a[href*="contact"], button[type="submit"]'));
@@ -891,6 +891,38 @@ async def run_testing_engine(
                         )
                         continue
 
+                    if href_raw.startswith("#") and len(href_raw) > 1:
+                        target_id = href_raw[1:]
+                        anchor_exists = await page.evaluate(
+                            "(tid) => Boolean(document.getElementById(tid) || document.querySelector(`[name='${CSS.escape(tid)}']`))",
+                            target_id,
+                        )
+                        checks.append(
+                            CheckResult(
+                                check_id=cid,
+                                check_type="link",
+                                status="pass" if anchor_exists else "fail",
+                                page_url=inv.url,
+                                screen_size="1440x900",
+                                selector=link.selector,
+                                region="Navigation / Links",
+                                title=(
+                                    f"In-page anchor '{href_raw}' target exists"
+                                    if anchor_exists
+                                    else f"Broken in-page anchor '{href_raw}'"
+                                ),
+                                observed_value=f"target_exists={anchor_exists}",
+                                expected_value="Matching element id or name on page",
+                                rule_severity="Low",
+                                rule_category="Functional",
+                                rule_explanation=f"Anchor link '{href_raw}' has no matching target element on the page.",
+                                rule_impact="Clicking this anchor scrolls nowhere.",
+                                rule_fix="Ensure the target section id matches the anchor href.",
+                                dedupe_key=f"broken_anchor:{inv.url}:{href_raw}",
+                            )
+                        )
+                        continue
+
                     if not link.resolved_url:
                         ev_path = evidence_dir / f"{cid}.png"
                         rel_ev = await capture_evidence_screenshot(page, [link.selector], ev_path, run_dir)
@@ -1163,7 +1195,7 @@ async def run_testing_engine(
                                 rule_impact="Visitors and screen readers lack clear page hierarchy.",
                                 rule_fix="Ensure a visible <h1> exists above the fold.",
                                 evidence_screenshot=inv.screenshots.get(vp_str, ""),
-                                dedupe_key=f"vis_h1:{inv.url}:{vp_str}",
+                                dedupe_key=f"vis_h1:{inv.url}",
                             )
                         )
                         if vis["navPresent"]:
@@ -1185,7 +1217,7 @@ async def run_testing_engine(
                                     rule_impact="Users may struggle to navigate between pages.",
                                     rule_fix="Ensure navigation links or menu toggle remain visible.",
                                     evidence_screenshot=inv.screenshots.get(vp_str, ""),
-                                    dedupe_key=f"vis_nav:{inv.url}:{vp_str}",
+                                    dedupe_key=f"vis_nav:{inv.url}",
                                 )
                             )
                         if vis["ctaPresent"]:
@@ -1206,7 +1238,7 @@ async def run_testing_engine(
                                     rule_impact="Conversions drop when primary actions are hidden.",
                                     rule_fix="Keep primary CTA visible across breakpoints.",
                                     evidence_screenshot=inv.screenshots.get(vp_str, ""),
-                                    dedupe_key=f"vis_cta:{inv.url}:{vp_str}",
+                                    dedupe_key=f"vis_cta:{inv.url}",
                                 )
                             )
                         if vis["formPresent"]:
@@ -1228,7 +1260,7 @@ async def run_testing_engine(
                                     rule_impact="Users cannot see or interact with the form.",
                                     rule_fix="Ensure form container displays properly across breakpoints.",
                                     evidence_screenshot=inv.screenshots.get(vp_str, ""),
-                                    dedupe_key=f"vis_form:{inv.url}:{vp_str}",
+                                    dedupe_key=f"vis_form:{inv.url}",
                                 )
                             )
 
